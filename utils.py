@@ -143,7 +143,6 @@ class DYSProjector(nn.Module):
 
         return u_star, z_star, info
         
-        
 
 def euler_step(z, u, ti, h, f):
     return z + h * f(z, u, ti) 
