@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 import numpy as np
+import torch.utils.checkpoint as torch_checkpoint
 
 # DYS Projection 
 class DYSProjector(nn.Module):
@@ -182,3 +183,58 @@ class ControlNet(nn.Module):
         h  = self.input_proj(xt)                          # (batch, hidden_dim)
         h  = self.blocks(h)                               # (batch, hidden_dim)
         return self.output_proj(h)                        # (batch, output_dim)
+        
+
+class ControlNetPerAgent(nn.Module):
+    def __init__(self, agent_state_dim=12, hidden_dim=128, control_dim=4,
+                 n_blocks=3, n_agent=30, n_obs=0, T_total=8.5,
+                 pos_dim=3, vel_start=6):
+        super().__init__()
+        self.n_agent, self.agent_state_dim = n_agent, agent_state_dim
+        self.n_obs, self.T_total = n_obs, T_total
+        self.pos_dim, self.vel_start = pos_dim, vel_start
+
+        extra_dim = pos_dim * (2 + n_obs)
+        self.input_proj = nn.Linear(agent_state_dim + 1 + extra_dim, hidden_dim)
+        self.blocks = nn.ModuleList([
+            nn.ModuleList([
+                nn.LayerNorm(hidden_dim),
+                nn.Linear(hidden_dim, hidden_dim),
+                nn.Linear(hidden_dim, hidden_dim),
+            ])
+            for _ in range(n_blocks)
+        ])
+        self.act = nn.SiLU()
+        self.thrust_proj = nn.Linear(hidden_dim, 1)
+        self.torque_proj = nn.Linear(hidden_dim, control_dim - 1)
+
+        for layer in [self.thrust_proj, self.torque_proj]:
+            nn.init.zeros_(layer.weight)
+            nn.init.zeros_(layer.bias)
+
+    def _block(self, h, block):
+        norm, lin1, lin2 = block
+        return self.act(h + lin2(self.act(lin1(norm(h)))))
+
+    def forward(self, x, t, p_target=None, obstacle_centers=None):
+        B = x.shape[0]
+        xa = x.reshape(B * self.n_agent, self.agent_state_dim)
+        pos = xa[:, :self.pos_dim]
+        vel = xa[:, self.vel_start:self.vel_start + self.pos_dim]
+
+        t_togo = ((self.T_total - t) / self.T_total).reshape(1, 1).expand(B * self.n_agent, 1)
+        pt = p_target.unsqueeze(0).expand(B, -1, -1).reshape(B * self.n_agent, self.pos_dim)
+
+        feats = [xa, t_togo, pt - pos, vel]
+        for c in obstacle_centers:
+            feats.append(pos - c.reshape(1, self.pos_dim).expand(B * self.n_agent, self.pos_dim))
+
+        h = self.input_proj(torch.cat(feats, dim=-1))
+
+        for block in self.blocks:
+            h = torch_checkpoint.checkpoint(
+                lambda y, b=block: self._block(y, b), h, use_reentrant=False
+            ) if torch.is_grad_enabled() else self._block(h, block)
+
+        out = torch.cat([self.thrust_proj(h), self.torque_proj(h)], dim=-1)
+        return out.reshape(B, self.n_agent * out.shape[-1])
