@@ -6,7 +6,7 @@ import matplotlib.patches as mpatches
 import time
 import os
 import psutil
-from utils import DYSProjector, euler_step, rk4_step, ResBlock, ControlNet, ControlNetPerAgent
+from utils import DYSProjector, euler_step, rk4_step, ResBlock, ControlNet
 
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
 
@@ -15,7 +15,7 @@ import argparse
 
 # parse args
 parser = argparse.ArgumentParser()
-parser.add_argument("--problem", choices=['double_integrator_single', "double_integrator_multi", "single_integrator_swarm", "quadcopter_5", "quadcopter_30", "quadcopter_100", "quadcopter_30_finetune", "quadcopter_100_finetune"])
+parser.add_argument("--problem", choices=['double_integrator_single', "double_integrator_multi", "single_integrator_swarm", "quadcopter_5", "quadcopter_30", "quadcopter_100"])
 parser.add_argument("--epochs", type=int, default=1000)
 parser.add_argument("--lr", type=float, default=0.001)
 parser.add_argument("--lr_decay", type=int, default=600)
@@ -185,56 +185,6 @@ elif problem == "quadcopter_5" or problem == "quadcopter_30" or problem == "quad
         
     net = ControlNet(input_dim=STATE_DIM + 1, hidden_dim=hidden_dim, output_dim=CONTROL_DIM, n_blocks=n_blocks).to(device)
     
-elif problem == "quadcopter_30_finetune" or problem == "quadcopter_100_finetune":
-    if problem == "quadcopter_30_finetune":
-        import importlib
-        import quadcopter_multi
-        quadcopter_multi.n_agent = 30
-        importlib.reload(quadcopter_multi)
-
-        from quadcopter_multi import n_agent, m, g, T_hover, STATE_DIM, CONTROL_DIM, split_state, thrust_direction, f, lagrangian, G, barrier_function, evaluate_barriers, psi1_function, evaluate_psi1, construct_cbf_constraints, sample_initial_condition, compute_loss, plot_trajectory
-        
-        obstacle_center_1 = torch.tensor([0.63, 1.0, 1.0]).view(1, 3).to(device)
-        obstacle_center_2 = torch.tensor([1.5, 2.5, 0.8]).view(1, 3).to(device)
-        obstacle_center_3 = torch.tensor([2.37, 1.0, 1.0]).view(1, 3).to(device)
-        obstacle_centers = [obstacle_center_1, obstacle_center_2, obstacle_center_3]
-        obstacle_radius = 0.35
-        eps_safe = 0.15
-
-        p_target     = torch.zeros(n_agent, 3, device=device)
-        x_min, x_max = 0.2, 2.8
-        x_positions = torch.linspace(x_min, x_max, n_agent, device=device)
-        p_target[:, 0] = x_positions   
-        p_target[:, 1] = 3.5          
-        p_target[:, 2] = 1.5 
-        alpha_terminal_final = 5e1
-        z0_std = 2e-2      
-        
-    elif problem == "quadcopter_100_finetune":
-        import importlib
-        import quadcopter_multi
-        quadcopter_multi.n_agent = 100
-        importlib.reload(quadcopter_multi)
-
-        from quadcopter_multi import n_agent, m, g, T_hover, STATE_DIM, CONTROL_DIM, split_state, thrust_direction, f, lagrangian, G, barrier_function, evaluate_barriers, psi1_function, evaluate_psi1, construct_cbf_constraints, sample_initial_condition, compute_loss, plot_trajectory
-        
-        obstacle_center_1 = torch.tensor([0.63, 1.0, 1.0]).view(1, 3).to(device)
-        obstacle_center_2 = torch.tensor([1.5, 2.5, 0.8]).view(1, 3).to(device)
-        obstacle_center_3 = torch.tensor([2.37, 1.0, 1.0]).view(1, 3).to(device)
-        obstacle_centers = [obstacle_center_1, obstacle_center_2, obstacle_center_3]
-        obstacle_radius = 0.35
-        eps_safe = 0.15
-
-        p_target     = torch.zeros(n_agent, 3, device=device)
-        x_min, x_max = 0.2, 2.8
-        x_positions = torch.linspace(x_min, x_max, n_agent, device=device)
-        p_target[:, 0] = x_positions   
-        p_target[:, 1] = 3.5          
-        p_target[:, 2] = 1.5 
-        alpha_terminal_final = 5e1
-        z0_std = 1e-2      
-        
-    net = ControlNetPerAgent(agent_state_dim=12, hidden_dim=hidden_dim, control_dim=4, n_blocks=n_blocks, n_agent=n_agent, n_obs=len(obstacle_centers),T_total=T).to(device)
 
 
 
@@ -245,25 +195,16 @@ print('Number of parameters in control net:', sum(p.numel() for p in net.paramet
 if problem == "double_integrator_single" or problem == "double_integrator_multi" or problem == "single_integrator_swarm":
     def u_fn(z, ti):
         return net(z, ti)
-elif problem == "quadcopter_5" or problem == "quadcopter_30" or problem == "quadcopter_100" or problem == "quadcopter_30_finetune" or problem == "quadcopter_100_finetune":   
+elif problem == "quadcopter_5" or problem == "quadcopter_30" or problem == "quadcopter_100":   
     T_dev_scale = 0.5    # max thrust deviation from hover  (u ∈ [T_hover - scale, T_hover + scale])
     tau_scale   = 0.1    # max angular acceleration
-    if problem == "quadcopter_5" or problem == "quadcopter_30" or problem == "quadcopter_100":
-        def u_fn(z, t):
-            raw = net(z, t).reshape(z.shape[0], n_agent, 4)
-            scaled = torch.cat([
-                T_dev_scale * torch.tanh(raw[:, :, 0:1]),
-                tau_scale   * torch.tanh(raw[:, :, 1:4]),
-            ], dim=-1)
-            return scaled.reshape(z.shape[0], CONTROL_DIM)
-    else:
-        def u_fn(z, t):
-            raw = net(z, t, p_target=p_target, obstacle_centers=obstacle_centers).reshape(z.shape[0], n_agent, 4)
-            scaled = torch.cat([
-                T_dev_scale * torch.tanh(raw[:, :, 0:1]),
-                tau_scale   * torch.tanh(raw[:, :, 1:4]),
-            ], dim=-1)
-            return scaled.reshape(z.shape[0], CONTROL_DIM)
+    def u_fn(z, t):
+        raw = net(z, t).reshape(z.shape[0], n_agent, 4)
+        scaled = torch.cat([
+            T_dev_scale * torch.tanh(raw[:, :, 0:1]),
+            tau_scale   * torch.tanh(raw[:, :, 1:4]),
+        ], dim=-1)
+        return scaled.reshape(z.shape[0], CONTROL_DIM)
 
 # Training loop
 loss_history = []
@@ -371,7 +312,7 @@ for epoch in range(1, n_epochs+1):
             best_loss = total_cost.item()
             torch.save(net.state_dict(), f"best_control_net_{problem}.pth")
             print("save best model")
-    elif problem == "quadcopter_5" or problem == "quadcopter_30" or problem == "quadcopter_100" or problem == "quadcopter_30_finetune" or problem == "quadcopter_100_finetune":
+    elif problem == "quadcopter_5" or problem == "quadcopter_30" or problem == "quadcopter_100":
         if args.plot and (epoch % plot_freq == 0):
             print("  Plotting trajectory...")
             plot_trajectory(traj.cpu().numpy(),

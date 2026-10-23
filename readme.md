@@ -13,6 +13,8 @@ python train.py --problem quadcopter_30  --epochs 4500 --lr_decay 800 --hidden_d
 
 python train.py --problem quadcopter_100  --epochs 5000 --lr_decay 800 --hidden_dim 192 --n_blocks 4
 
-python train.py --problem quadcopter_30_finetune  --epochs 3000 --lr_decay 800 --hidden_dim 256 --n_blocks 4 --lr 0.0001
+python train_finetune.py --problem quadcopter_30_finetune --epochs 2000 --alpha_terminal_final  75.0
+
+python train_finetune.py --problem quadcopter_100_finetune  --epochs 2000 --alpha_terminal_final 50.0 --plot
 
 ```
