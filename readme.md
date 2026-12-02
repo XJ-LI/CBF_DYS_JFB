@@ -1,4 +1,4 @@
-# Command to run script
+## Command to run script
 
 ```
 python train.py --problem double_integrator_single  --epochs 1000 --lr_decay 400 --weight_decay 0.0001
@@ -17,4 +17,28 @@ python train_finetune.py --problem quadcopter_30_finetune --epochs 2000 --alpha_
 
 python train_finetune.py --problem quadcopter_100_finetune  --epochs 2000 --alpha_terminal_final 50.0 --plot
 
+```
+
+
+## Dependencies
+* **PyTorch**
+* **NumPy**
+* **pandas**
+* **matplotlib**
+* **tqdm**
+* **psutil**
+* **cvxpy**, **cvxpylayers**, **diffcp** (only for `cvxpy_exp`)
+
+## Paper
+
+This repository contains the code for the paper: [Link](https://arxiv.org/abs/2607.20674)
+
+For citing please use
+```
+@article{li2026end,
+  title={End-to-End Learning of Safe Optimal Feedback Control in High Dimensions with Control Barrier Function Layers},
+  author={Li, Xingjian and Kan, Kelvin and Verma, Deepanshu and Kumar, Krishna and Osher, Stanley and Fung, Samy Wu},
+  journal={arXiv preprint arXiv:2607.20674},
+  year={2026}
+}
 ```
